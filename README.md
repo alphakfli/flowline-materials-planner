@@ -82,7 +82,6 @@ streamlit run app/streamlit_app.py
 ```
 
 The dashboard opens with the sample company. Switch to **Upload Excel or CSV** in the sidebar to use your own data.
-The [user guide](docs/user-guide.md) walks through the app step by step with twelve scenarios.
 
 ### Put it online: Streamlit Community Cloud
 

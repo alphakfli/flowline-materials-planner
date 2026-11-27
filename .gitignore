@@ -15,3 +15,7 @@ output/
 site/
 samples/output/
 .sensitive-words
+
+# Step-by-step user guide: kept local, never committed
+docs/user-guide.md
+docs/*Guide*.pdf
