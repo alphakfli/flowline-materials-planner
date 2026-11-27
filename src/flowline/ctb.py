@@ -346,3 +346,27 @@ def _post(res: CTBResult, data: Dataset, s: Settings, roll: dict[str, float]) ->
     ll["supplier"] = ll["item_id"].map(items["supplier_id"].to_dict()).map(names).astype(object).fillna("")
     res.long_lead = ll[["project_id", "item_id", "description", "qty_required", "need_date", "lead_time_days", "order_by",
                         "covered_qty", "short_qty", "ready_date", "days_late", "status", "supplier"]].sort_values("order_by")
+
+
+def kits_short(data: Dataset, ctb: CTBResult, s: Settings) -> pd.DataFrame:
+    """Parts not in stock for builds starting within ``kit_horizon_days`` (or already in build).
+
+    One row per open PO line or shortage that a near-term build still waits for. This is a materials list: the
+    warehouse kits what is here, the buyer chases the rest, and ShopFloor Planner receives the count per project.
+    """
+    cols = ["project_id", "build_start", "item_id", "description", "qty", "kind", "po_number", "supplier_id", "supply_date",
+            "need_date"]
+    if ctb is None or not len(ctb.allocations):
+        return pd.DataFrame(columns=cols)
+    today = pd.Timestamp(s.as_of_date)
+    pj = ctb.projects
+    start = pd.concat([pd.to_datetime(pj["planned_build_start"]), pd.to_datetime(pj["forecast_build_start"])], axis=1).min(axis=1)
+    soon = pj[(pj["ctb_status"] == "In build") | ((start <= today + pd.Timedelta(days=s.kit_horizon_days))
+                                                  & ~pj["ctb_status"].isin(["Built", "Shipped"]))]
+    a = ctb.allocations[ctb.allocations["project_id"].isin(soon["project_id"]) & ctb.allocations["kind"].isin(["PO", "Shortage"])]
+    if not len(a):
+        return pd.DataFrame(columns=cols)
+    it = data.items.set_index("item_id")
+    kits = a.assign(description=a["item_id"].map(it["description"]),
+                    build_start=a["project_id"].map(pd.to_datetime(soon.set_index("project_id")["planned_build_start"])))
+    return kits[cols].sort_values(["build_start", "supply_date"]).reset_index(drop=True)

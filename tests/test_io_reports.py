@@ -77,6 +77,9 @@ def test_app_smoke():
     at.run()
     assert not at.exception
     labels = [m.label for m in at.metric]
-    assert "Projects clear to build" in labels
+    assert "Clear to build" in labels
+    tabs = [x.label for x in at.tabs]
+    assert tabs[:2] == ["Overview", "Clear to build"]
+    assert "Shop floor" not in tabs and "Weekly capacity" not in tabs      # moved to ShopFloor Planner
     at.sidebar.checkbox[0].check().run()
     assert not at.exception

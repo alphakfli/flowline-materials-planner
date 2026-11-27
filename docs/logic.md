@@ -235,54 +235,28 @@ DSO = open receivables / billing of the last 90 days × 90.
 by the due date; *blocked* when returned with status Resubmit. `holds` links a submittal to a billing milestone (M2)
 or to a supplier production release.
 
-## 10. Shop floor (`shopfloor.py`)
+## 10. Hand-off with ShopFloor Planner (`exchange.py`)
 
-Switched on by `work_centers` and `shop_schedule`; the other shop tables add to it.
+* **Material status out.** One row per project that is clear to build, clear by start, at risk, late or in build:
+  material-ready date (the as-of date for projects in build), clear-to-build status, gating part, late and short
+  lines, and the number of kit lines short. ShopFloor Planner uses the material-ready date as the release gate for
+  every operation of that order.
+* **Production schedule in.** For each row of `production_schedule` whose `project_id` is a FlowLine project:
+  * planned or released: `planned_build_start` = scheduled start and `build_days` = scheduled finish − scheduled
+    start (calendar days, at least 1);
+  * in build: the actual start stays and `build_days` runs to the scheduled finish;
+  * built or shipped: unchanged;
+  * no finish (*Beyond horizon*): the start moves, the build length stays, and a critical alert is raised;
+  * *After horizon* (material later than ShopFloor Planner's horizon): unchanged.
+  Clear to build, need dates, PO messages, inventory and billing then run on those dates.
+* **Alerts.** Schedule older than 7 days; job numbers that are not FlowLine projects; jobs beyond the horizon.
 
-* **Today** = `as_of_date` (or the last date in `shop_schedule`). **Now** = `shop_now_hour`, or the last hour in
-  `hourly_output` + 1. Share of the shift gone = (now − `shop_day_start_hour`) / shift hours.
-* **Plan to now** = planned hours × share gone. **Attainment** = earned / plan to now; **productivity** = earned /
-  clocked; **people short** = needed − assigned. A work centre is red below `attainment_target_pct` − 5, amber
-  within 5 points.
-* **SQDCC board.** Safety: recordables, lost time and first aids today (green at zero), with days since the last
-  recordable and near misses in 7 days. Quality: units passed / inspected today (`fpy_target_pct`). Delivery: plant
-  attainment. Cost: plant productivity (`productivity_target_pct`), with 10-day overtime against
-  `overtime_target_pct`. Cash: value of completions not posted in the ERP (red above zero). Trends are the last 10
-  working days.
-* **Misses**: every red or amber letter, and every red work centre (Delivery) or work centre below the FPY target
-  (Quality). An open countermeasure with the same letter and work centre makes it *Escalate to Tier 2*; none
-  makes it *Needs a countermeasure today*.
-* **Downtime Pareto**: minutes by reason over the last 7 working days in the schedule.
-* **Skills coverage**: people at level 3 or 4 per work centre and shift, against max(`skills_min_qualified`,
-  people needed). The training plan picks people at level 1-2 there (or someone from another station on the shift),
-  a level-4 trainer, and a target 30 days out (60 from level 1). A work centre with fewer than
-  `skills_min_qualified` qualified people raises a warning.
-* **ERP**: age = today − created; overdue above `erp_max_age_days`. A completion not posted is a critical alert once
-  overdue.
-* **Kits short**: clear-to-build lines (open POs and shortages) for projects in build, or starting within
-  `kit_horizon_days` by their planned or forecast date.
+## 11. Kits short and materials ERP items (`ctb.kits_short`, `exchange.materials_erp_items`)
 
-## 11. Weekly capacity (`capacity.py`)
-
-Switched on by `resources`, `routings` and `production_orders`; `capacity_calendar` reduces weeks.
-
-* **Capacity per resource and week** = units × shifts a day × hours a shift × days a week × efficiency % ×
-  calendar % + overtime hours.
-* **Orders** are loaded one at a time in the chosen sequence: due date (then priority), priority (then due date), or
-  material ready. **Earliest start** = today, or for orders not yet in build the material-ready date from clear to
-  build, and the planned start when *not before the planned start* is on.
-* **Each step** of the order's routing (from `from_step` for orders in progress), week by week: units this week =
-  the smallest of the units still to do, the units the previous step has finished (`lag_weeks` earlier), machine
-  hours left / machine hours per unit, and labour hours left / labour hours per unit. Units can be fractional, so a
-  long step spreads over weeks. What doesn't fit moves to the next week; the resource that ran out is recorded.
-* **Finish** = Friday of the week the last step finishes. **Late** = finish after the due date, or not finished
-  within the horizon when due inside it. **After horizon** = due after the last week. **Held back by** = the last
-  resource that ran out of hours for the order, or *material* when nothing held it but its start.
-* **Load %** = planned hours / capacity per resource and week. The busiest resource has the highest average load.
-* **Overtime advice**: for orders late on capacity, add a Saturday (8 h per machine and per person) to each work
-  centre that ran out, one at a time (or two together when one alone doesn't help), keep the one that most reduces
-  the units finished after their due dates, and repeat until every order is on time (at most two Saturdays per work
-  centre).
+* **Kits short.** For projects in build, or starting within `kit_horizon_days` (planned or forecast start): every
+  allocation still coming from an open PO or not covered at all, with the date it arrives.
+* **ERP items.** `erp_open_items` minus production kinds (completion, backflush, scrap, order past finish); overdue
+  when older than `erp_max_age_days`.
 
 ## 12. Value stream map (`vsm.py`)
 

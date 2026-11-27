@@ -111,32 +111,13 @@ def build_agenda(r) -> pd.DataFrame:
         add("Finance", "Safety-stock changes", f"Recommended changes add {cur}{r.risk.kpis['ss_value_change']:,.0f} of inventory",
             "Approve the safety-stock policy change", "", "Inventory control")
 
-    # Shop floor (Tier 2): the SQDCC letters, misses without a countermeasure, and kits short for the next builds
-    sf = getattr(r, "shop", None)
-    if sf is not None:
-        reds = sf.tier[sf.tier["status"].isin(["Red", "Amber"])]
-        if len(reds):
-            add("Production", "SQDCC board", "; ".join(f"{x.tier} {x.status.lower()}" for x in reds.itertuples()),
-                "Agree the countermeasure and owner for each red letter", "", "Production supervisor")
-        for x in sf.misses[sf.misses["countermeasure"] == ""].itertuples():
-            add("Production", f"Miss without a countermeasure: {x.metric}" + (f" {x.wc_id}" if x.wc_id else ""),
-                x.miss + (f" ({x.detail})" if x.detail else ""), "Name the countermeasure, owner and date", x.wc_id,
-                "Production supervisor")
-        for pid, g in sf.kits.groupby("project_id") if len(sf.kits) else []:
+    # Kits short for the next builds (the SQDCC board and shop-floor misses are in ShopFloor Planner)
+    kits = getattr(r, "kits", None)
+    if kits is not None and len(kits):
+        for pid, g in kits.groupby("project_id"):
             add("Production", f"Kit short: {pid}", ", ".join(f"{x.item_id} due {pd.Timestamp(x.supply_date):%d %b}"
                                                            for x in g.itertuples()),
-                "Kit what is here; confirm the build start", pid, "Planner")
-
-    # Weekly capacity: orders late on capacity and the overtime that fixes them
-    cp = getattr(r, "capacity", None)
-    if cp is not None and len(cp.orders):
-        late = cp.orders[(cp.orders["status"] == "Late") & (cp.orders["held_by"] != "MATERIAL")]
-        if len(late):
-            adv = cp.advice
-            add("Production", "Capacity: orders late on machines or people",
-                ", ".join(f"{x.order_id} {x.days_late:.0f} days ({x.held_by_name})" for x in late.itertuples()),
-                "Approve the overtime: " + "; ".join(f"{a.work_center} {a.detail} a week" for a in adv.itertuples())
-                if adv is not None and len(adv) else "Re-sequence or move the date", "", "Production supervisor")
+                "Kit what is here; confirm the build start with ShopFloor Planner", pid, "Planner")
 
     # Project financials: billing and cash for finance, changes and collections for contracts, submittals for engineering
     fi = getattr(r, "financials", None)

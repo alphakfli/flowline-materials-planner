@@ -50,7 +50,8 @@ creates the GitHub repository if needed, and pushes. Then deploy at [share.strea
 | Sidebar, **What-if** | Supplier slips or recovers; past-due POs arrive later; apply all push-outs. The whole model re-runs |
 | Header line | Company, as-of date, fiscal year end and the scenario name (**Base case** when no what-if is on) |
 | Six headline numbers | Projects clear to build, projects late to customer, inventory now, year-end landing, year-end turns vs target, critical alerts. With a what-if on, the small arrows show the change against the base case |
-| Tabs | Overview, Clear to build, Shop floor, Weekly capacity, Inventory & working capital, Contract manufacturers, Suppliers, Supply risk, Cost reduction, Project financials, Team & KPIs, Meetings & actions, Alerts, Data and exports, Value stream |
+| Tabs | Overview, Clear to build, Inventory & working capital, Contract manufacturers, Suppliers, Supply risk, Cost reduction, Project financials, Team & KPIs, Meetings & actions, Alerts, Data & exports, Value stream |
+| Suite line | Under the header: which app owns what (material here, capacity and floor in ShopFloor Planner) and whether a ShopFloor Planner schedule is loaded |
 
 Colors mean the same everywhere and always come with a word or icon: 🔴 red = late or critical, 🟠 amber = at
 risk or warning, 🟢 green = clear, grey = in build or built.
@@ -71,8 +72,8 @@ risk or warning, 🟢 green = clear, grey = in build or built.
 ### Clear to build
 
 1. **Timeline.** One row per project. The grey bar is the planned build; the colored bar is when it can really
-   be built given material; the black tick is the customer date; the dotted line is today. A colored bar that
-   ends right of the tick is a late project.
+   be built given material; the red vertical line is the customer date; the dotted line is today. A colored bar
+   that ends right of the red line is a late project.
 2. **Project table.** Planned start, material-ready date, gating part, forecast build start, can-ship date,
    customer date, days late, number of late lines, how much of the material is already on hand, order value.
 3. **Drill into a project.** Pick a project to see its whole BOM as an indented tree: for every part, how much is
@@ -81,50 +82,12 @@ risk or warning, 🟢 green = clear, grey = in build or built.
 4. **Late and missing parts.** Every late or uncovered line across projects, filterable by issue and buyer.
    *Not yet ordered* lines are hidden by default: they still have time.
 5. **Long-lead parts.** Parts with 90+ days lead time and the date they must be on order.
-
-### Shop floor
-
-The day on the floor: materials, then production, then delivery. Today's numbers run to the current hour of the
-day shift (13:00 in the sample).
-
-1. Six numbers: **schedule attainment** (standard hours earned / hours planned to this hour), **first-pass yield**,
-   **labour productivity** (earned / clocked hours), **people short**, **downtime today** and **ERP items overdue**
-   (with the value of completions not posted).
-2. **SQDCC tier board**: one row each for Safety, Quality, Delivery, Cost and Cash, with today's value, the target,
-   🟢 green / 🟠 amber / 🔴 red, a 10-day trend and what is behind it. This is the board for the Tier 1 cell huddle and
-   the Tier 2 meeting.
-3. **Today's build plan by work centre**: the job, shift plan, plan to now, earned and clocked hours, attainment,
-   productivity, people needed vs here, and downtime with its reason. A banner names any work centre short of people.
-4. **Output and losses**: plan vs earned by work centre; cumulative output by hour (all work centres or one); the
-   downtime Pareto for the last 7 working days; first-pass yield by work centre, today against 4 weeks.
-5. **Misses and countermeasures**: every red item today with the open countermeasure if there is one. *Needs a
-   countermeasure today* if not; *Escalate to Tier 2* if the miss repeats while a countermeasure is open. Below it,
-   the countermeasure log: edit it in place, **Add today's misses to the log**, **Save edits**, and download the
-   **Tier 2 board (PDF)**, one page for the meeting.
-6. **Skills matrix and training**: every person against every work centre (0 not trained to 4 can train others),
-   coverage per work centre and shift against the people needed, and a training plan for the gaps with a trainer
-   and a target date.
-7. **ERP to clear today**: completions not posted, backflush errors, count variances, scrap, open orders, labels,
-   with age and what each one blocks; and the **kits short** for builds starting in the next 7 days, straight from
-   Clear to build.
-
-### Weekly capacity
-
-Plan labour and machines week by week to fulfil the orders.
-
-1. **Controls**: number of weeks (8-26), the loading sequence (due date, priority, or material ready), and whether an
-   order may start before its planned start. **Reset to the data** undoes your edits.
-2. **Resources**: every machine and labour pool with its number of machines or people, shifts, hours per shift, days,
-   efficiency and overtime hours a week. Edit any cell and the plan re-runs.
-3. **Production orders**: tick which to plan; change quantity (units: sections or transformers), priority or due date.
-4. Six numbers: orders in the plan, on time, **late on capacity** (held back by a machine or people), **late on
-   material** (cannot start early enough, from Clear to build), the busiest resource and the average load.
-5. **Overtime advice**: for capacity-late orders, the Saturday shifts per work centre that bring them back, and
-   **Apply the suggested overtime**.
-6. **Schedule by order**: one row per order, the weeks each step works on it, the customer date and late finishes.
-7. **Load by resource and week**: a heatmap of load % for every machine and labour pool, and for one resource its
-   load by order against capacity (the line drops in the Christmas shutdown weeks).
-8. **Orders**: material ready, earliest start, start week, finish, due, days late, and what held it back.
+6. **Kits short.** For builds starting in the next `kit_horizon_days` (7) or in build: each part still on a PO or
+   not covered, with its arrival date. The warehouse kits what is here; the buyer chases the rest.
+7. **Materials ERP items.** Count variances and shipping items with their age; production items are cleared in
+   ShopFloor Planner.
+8. **Production schedule from ShopFloor Planner.** When `production_schedule.csv` is loaded: the plan version, how
+   many projects it moved, and the file itself. Build starts and lengths above follow it.
 
 ### Inventory & working capital
 
@@ -221,7 +184,7 @@ All alerts with filters for severity, area and owner, and the person each alert 
 are shown by default. Tick **Add to log** on any alert and press **Add ticked alerts to the action log** to turn it
 into an action with an owner and a due date one week out. Download as CSV.
 
-### Data and exports
+### Data & exports
 
 * **Excel report**: formatted workbook with a summary and every view.
 * **PDF review pack**: landscape pages for clear to build, inventory, CMs and suppliers, supply risk and cost, the
@@ -230,6 +193,7 @@ into an action with an owner and a due date one week out. Download as CSV.
   orders, submittals) for the monthly project review.
 * **Power Query workbook**: every output as a named Excel Table (`tbl_alerts`, `tbl_projects`, ...).
 * **Input data workbook**: the input tables in upload format.
+* **material_status.csv**: the hand-off to ShopFloor Planner (see section 4, scenario 17).
 * **Data check**: problems found in an upload. **Input tables**: browse what was loaded.
 
 ### Value stream
@@ -378,7 +342,7 @@ Ask Brightmere for an 8D on rejects.
 
 ### Scenario 8. Prepare the weekly pack and refresh Excel / Power BI
 
-1. **Data and exports → PDF review pack** for the meeting.
+1. **Data & exports → PDF review pack** for the meeting.
 2. **Excel report** for anyone who wants to filter.
 3. **Power Query workbook** for a refreshable report:
    1. Save it once as, for example, `D:\Project\flowline-materials-planner\output\flowline_pq.xlsx`.
@@ -479,7 +443,7 @@ second sources qualify on time.
 4. Pick **P-2602**. Labour has an ETC override: $64,240 spent and **$70,080** still to go against a budget of
    $116,800 (**-$17,520**). The approved change order CO-2602-01 (+$95,000 price, +$58,000 cost) is already in the
    contract and budget.
-5. Download the **Project review pack** from Data and exports for the meeting.
+5. Download the **Project review pack** from Data & exports for the meeting.
 
 **What you do:** accept the new EAC for P-2603 (the material is bought; the cost will not come back) and log the
 lesson for the next transformer bid. For P-2602 ask the project manager for a labour recovery plan before accepting
@@ -548,87 +512,33 @@ agree ship dates at order entry so built lineups don't wait. Treat the dollars a
 forecast: in engineer-to-order, one lineup more or less in build moves the WIP triangle by weeks (see *Limits* in
 [logic.md](logic.md)).
 
-### Scenario 17. Tier 1 and Tier 2 on the shop floor
+### Scenario 17. Hand-off with ShopFloor Planner
 
-*Monday, 13:00. You run the Tier 2 meeting with materials, quality and engineering.*
+*Monday, after step 4 of the weekly cycle. Material is settled; now the floor needs dates.*
 
-1. Open **Shop floor**. Attainment is **89%** against 95%, first-pass yield **94%**, productivity **93%**, one person
-   short, 515 minutes of downtime, 3 ERP items overdue.
-2. On the **SQDCC board**: Safety green (41 days since the last recordable, 2 near misses this week); Quality amber;
-   Delivery red; Cost green; Cash red ($633,050 of completed work not posted).
-3. In **Today's build plan**, three work centres are behind:
-   - **Kitting 46%**: 150 minutes waiting for material. **Kits short** shows why: the P-2604 core (CM230, due
-     25 Nov) and radiators (S170, due 26 Nov) are not in yet, for a build that starts on 29 Nov. P-2604 is
-     *Clear by start* on the Clear to build tab: released on condition that both receipts arrive.
-   - **Switchgear assembly 84%**: 4 of 5 people; one absence not covered.
-   - **Test bay 75%**: section 2 of P-2602 failed hi-pot on a bus joint; 90 minutes on quality hold.
-4. **Misses and countermeasures**: the test-bay failure repeats the cause in CM-033 (torque not marked, open
-   since 20 Nov), and assembly's miss repeats CM-034 (bus kits late): both say **Escalate to Tier 2**. Kitting,
-   test-bay attainment and the cash item have no countermeasure yet.
-5. The **downtime Pareto** for the week has *Waiting for material* on top (270 minutes), ahead of absence and
-   changeovers.
-
-**What you do:** Cash first: post the P-2601 final confirmation today, or the 25 Nov shipment can't be created.
-Kitting: kit everything that is here for P-2604 and confirm the two deliveries with the buyer; don't move the build
-yet. Assembly: Victor O. from the test bay is qualified in assembly, but test is behind too, so cover the missing
-assembler with two hours' overtime instead. Quality: CM-033 is not working; make the torque mark a hold point that test checks
-before hi-pot, owner the assembly lead. Press **Add today's misses to the log**, fill in owners and dates, and
-download the **Tier 2 board** for the record.
-
-### Scenario 18. People and ERP before the end of the shift
-
-*14:30. You plan cover for tomorrow and clear SAP before the shift ends.*
-
-1. **Skills matrix**: the test bay has **one** qualified person on days (Uma N.). One absence stops all testing,
-   and the alert list already says so. Coverage also shows gaps in switchgear assembly (4 qualified for 5 places)
-   and on the evening shifts in fabrication and winding.
-2. The **training plan** proposes Hana V. for the test bay (level 2 now, trained by Uma N., target 23 Dec), Gus T.
-   for assembly, and Aiko M. and Esme P. on the evening shift.
-3. **ERP to clear today**: the P-2601 completion (3 days, blocks the shipment), a count variance on copper bus
-   (5 days, the inventory analyst's), and an old order to close (12 days) are overdue. The P-2602 backflush errors
-   and two scrapped sheets are new: clear them today so they don't age.
-
-**What you do:** book Hana V. into test-bay training this week; it is the cheapest risk you can remove. Clear
-COGI and post the scrap before 15:30; ask Grace to recount the copper bus with the stores lead. In the monthly
-one-to-ones, the training plan becomes each person's objective.
-
-### Scenario 19. Weekly capacity: can we make the transformer orders?
-
-*Thursday. The production planner and supervisor plan the next 16 weeks of labour and machines.*
-
-1. Open **Weekly capacity**. 10 orders fall inside the 16 weeks: 8 on time, **1 late on capacity**, **1 late on
-   material**.
-2. **Orders**: MO-2606 (P-2606, 1 transformer) is late on material: it cannot start before the OLTC-75 tap changer
-   arrives on 17 Jan. No amount of overtime fixes that; it is the buyer's expedite from scenario 2.
-3. MO-2608 (P-2608, 6 transformers) finishes 5 Feb against 29 Jan: **7 days late on capacity**, held back by the
-   transformer fitters. In **Load by resource**, pick *Transformer fitters*: they are at 100% in the weeks of 11 and
-   18 Jan, after the two shutdown weeks cut capacity to 60%. Each transformer then waits a week before test.
-4. The **overtime advice** says: transformer assembly, oven +16 h and fitters +64 h a week (two Saturdays). Press
-   **Apply the suggested overtime**: MO-2608 is back on time.
-5. Try other levers yourself: change the loading rule to **Priority**, untick an order that can move, or change the
-   number of fitters, and watch MO-2608's finish.
-
-**What you do:** take the overtime to the Tier 2 meeting for approval, and check the skills matrix on Shop floor for
-who can cover the Saturdays. Keep MO-2606 with the buyer: it is a material problem, not capacity.
-
----
+1. **Data & exports → material_status.csv.** Send it to the production planner (or drop it in ShopFloor Planner's
+   data folder). It lists, per project, the material-ready date, the status and the gating part.
+2. In **ShopFloor Planner**, load it with the shop data. Every order FlowLine lists is gated on FlowLine's date;
+   the schedule, dispatch lists and the SQDCC board follow from there. Publish the plan version.
+3. **ShopFloor Planner → Data & exports → production_schedule.csv** comes back.
+4. Upload it here together with your data. The header line says which schedule version is applied; **Clear to
+   build → Production schedule** lists it. Need dates, PO messages and the year-end landing now follow real capacity.
+5. Check the alerts: a *Beyond horizon* job has no capacity in ShopFloor Planner's horizon (add capacity or move
+   the date); a stale schedule means step 3 was skipped.
 
 ## 5. Use your own data
 
 1. In the sidebar choose **Upload Excel or CSV**, then **Download blank template**. Or download the **Input data
-   workbook** from Data and exports to start from the sample's format.
+   workbook** from Data & exports to start from the sample's format.
 2. Fill at least `items`, `bom` and `projects`. Add the other tables as you get them; each one switches on more of
    the app. For the team and meeting features add `team`, `objectives` and `actions`; for supply risk
    `consumption_history`, `risk_register` and `shipments`; for cost reduction `savings_projects` and `savings_target`
    in settings; for project financials `wbs_budget`, `cost_actuals` and `billing_milestones` (with `change_orders`
    and `submittals` if you have them); for the value stream map `process_steps` for one product family (set
-   `vsm_family`, `vsm_hours_per_day` and `vsm_working_days` in settings); for the shop floor `work_centers` and
-   `shop_schedule`, plus `hourly_output`, `downtime`, `quality_checks`, `safety_events`, `operators`, `skills`,
-   `erp_open_items` and `countermeasures` as you have them; for the weekly capacity plan `resources`, `routings` and
-   `production_orders` (with `capacity_calendar` for holidays). The README sheet of the template explains every column. [sap-mapping.md](sap-mapping.md) says where
+   `vsm_family`, `vsm_hours_per_day` and `vsm_working_days` in settings); `erp_open_items` for materials ERP items; and `production_schedule` (exported by ShopFloor Planner) to plan on real capacity. The README sheet of the template explains every column. [sap-mapping.md](sap-mapping.md) says where
    each column lives in SAP.
 3. In `settings`, set `as_of_date` (blank = today), `fiscal_year_end`, `turns_target` and `company`.
-4. Upload the workbook (or the CSV files together). Check **Data and exports → Data check** for problems.
+4. Upload the workbook (or the CSV files together). Check **Data & exports → Data check** for problems.
 
 Uploaded files stay in your session; nothing is stored by the app. On a public deployment, use anonymized or
 sample data only.

@@ -52,38 +52,12 @@ def output_tables(r: Result) -> dict[str, tuple[pd.DataFrame, str]]:
             "team_scorecards": (r.team.scorecards, "Person x KPI: value, target, met"),
             "team_summary": (r.team.people, "One row per person: KPIs met, actions, alerts"),
         })
-    if getattr(r, "capacity", None) is not None:
-        c = r.capacity
-        load = c.load.stack().rename("load_hours").reset_index().rename(columns={"level_1": "week", "level_0": "resource_id"})
-        load.columns = ["resource_id", "week", "load_hours"]
-        cap = c.capacity.stack().rename("capacity_hours").reset_index()
-        cap.columns = ["resource_id", "week", "capacity_hours"]
-        rl = load.merge(cap, on=["resource_id", "week"]).merge(c.resources[["resource_id", "name", "kind", "wc_id"]], on="resource_id")
-        rl["load_pct"] = (rl["load_hours"] / rl["capacity_hours"].replace(0, float("nan")) * 100).fillna(0)
-        t.update({
-            "capacity_orders": (c.orders, "Weekly capacity plan: start, finish, lateness and what holds each order back"),
-            "capacity_steps": (c.steps, "Units and machine / labour hours per order, step and week"),
-            "resource_load": (rl, "Load and capacity per resource and week"),
-        })
-        if c.advice is not None and len(c.advice):
-            t["capacity_advice"] = (c.advice, "Overtime that brings capacity-late orders back on time")
-    if getattr(r, "shop", None) is not None:
-        f = r.shop
-        tier = f.tier.drop(columns=["trend"])
-        t.update({
-            "shop_plan": (f.plan, "Today's build plan by work centre: planned, earned, clocked hours, people"),
-            "tier_board": (tier, "SQDCC tier board: value, target, status per letter"),
-            "shop_history": (f.history, "Daily attainment, productivity, overtime, first-pass yield, incidents"),
-            "downtime_pareto": (f.downtime, "Downtime minutes by reason, last 7 working days"),
-            "first_pass_yield": (f.fpy, "First-pass yield by work centre, today and 4 weeks"),
-            "misses": (f.misses, "Today's misses and their countermeasures"),
-            "countermeasure_log": (f.countermeasures, "Tier 1 and 2 countermeasure log"),
-            "skills_matrix": (f.skills, "Operators x work centres, skill level 0-4"),
-            "skills_coverage": (f.coverage, "Qualified people per work centre and shift"),
-            "training_plan": (f.training, "Who to train where, with trainer and target date"),
-            "erp_to_clear": (f.erp, "ERP items to clear, with age"),
-            "kits_short": (f.kits, "Parts not in stock for builds starting soon"),
-        })
+    from flowline.exchange import material_status
+    t.update({
+        "kits_short": (r.kits, "Parts not in stock for builds starting soon"),
+        "erp_to_clear": (r.erp_items, "Materials ERP items to clear, with age"),
+        "material_status": (material_status(r), "Material status per project, as sent to ShopFloor Planner"),
+    })
     if getattr(r, "vsm", None) is not None:
         from flowline.vsm import vsm_table
         t["vsm"] = (vsm_table(r.vsm), f"Value stream map, {r.vsm.family}: current and future state per step")

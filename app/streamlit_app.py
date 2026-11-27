@@ -17,8 +17,11 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from flowline.capacity import plan_capacity
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ui_common as ui  # noqa: E402  shared look with ShopFloor Planner
+
 from flowline.engine import Scenario, fmt_money, run
+from flowline.exchange import material_status_csv
 from flowline.io.importer import load_files, workbook_bytes
 from flowline.io.template import template_bytes
 from flowline.meetings import STAKEHOLDERS, alerts_to_actions
@@ -29,11 +32,9 @@ from flowline.reports import (
     pdf_report,
     powerquery_workbook,
     project_review_pdf,
-    tier_board_pdf,
 )
 from flowline.reports.vsm_iso import vsm_iso_html
 from flowline.sample import build_sample
-from flowline.shopfloor import TIERS as TIER_LETTERS
 from flowline.team import KPI
 from flowline.vsm import future_state
 
@@ -45,17 +46,12 @@ NOARROW = {"delta_arrow": "off"} if "delta_arrow" in _inspect.signature(st.metri
 
 # Palette: categorical slots in fixed order, status colors reserved for state (always shown with a label)
 SERIES = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100"]
-GOOD, WARN, SERIOUS, CRIT, NEUTRAL = "#0ca30c", "#fab219", "#ec835a", "#d03b3b", "#9a9893"
-INK, INK2, GRID = "#0b0b0b", "#52514e", "#e1e0d9"
-STATUS_COLOR = {"Clear to build": GOOD, "Clear by start": "#6cc46c", "At risk": WARN, "Late": CRIT,
-                "In build": NEUTRAL, "Built": "#c3c2b7"}
+GOOD, WARN, SERIOUS, CRIT, NEUTRAL = ui.GREEN, ui.AMBER, "#DD6B20", ui.RED, ui.NEUTRAL
+INK, INK2, GRID = ui.INK, ui.INK2, ui.GRID
+STATUS_COLOR = ui.STATUS_COLOR
 STATUS_ICON = {"Clear to build": "✅", "Clear by start": "🟢", "At risk": "🟠", "Late": "🔴", "In build": "🔧", "Built": "📦"}
 SEV_ICON = {"Critical": "🔴", "Warning": "🟠", "Info": "🔵"}
-st.markdown("""<style>
-.block-container{padding-top:1.3rem}
-div[data-testid="stMetricValue"]{font-size:1.55rem}
-div[data-testid="stMetricLabel"] p{font-size:.82rem;color:#52514e}
-</style>""", unsafe_allow_html=True)
+ui.apply_css()
 
 
 @st.cache_data(show_spinner=False)
@@ -69,12 +65,7 @@ def _upload(files: tuple[tuple[str, bytes], ...]):
 
 
 def _fig(fig, height=330, **kw):
-    fig.update_layout(height=height, margin=dict(l=8, r=8, t=36, b=8), plot_bgcolor="#fcfcfb", paper_bgcolor="rgba(0,0,0,0)",
-                      font=dict(size=12, color=INK), legend=dict(orientation="h", y=1.1, x=0, title=None),
-                      hoverlabel=dict(bgcolor="white"), **kw)
-    fig.update_xaxes(showgrid=False, linecolor=GRID)
-    fig.update_yaxes(gridcolor=GRID, zeroline=False)
-    return fig
+    return ui.style_fig(fig, height, **kw)
 
 
 def _d(v):
@@ -112,16 +103,14 @@ with st.sidebar:
             st.stop()
         data, issues = _upload(tuple((f.name, f.getvalue()) for f in up))
         if any(i.severity == "error" for i in issues):
-            st.error("The data has errors. See Data and exports.")
+            st.error("The data has errors. See Data & exports.")
 
     # the action log is edited in the app: keep the edits for this data source during the session
     akey = "sample" if src == "Sample company" else "|".join(sorted(f.name for f in up))
     if st.session_state.get("actions_key") != akey:
         st.session_state["actions_key"] = akey
         st.session_state["actions_df"] = data.actions.copy()
-        st.session_state["cm_df"] = data.countermeasures.copy()
-    data = _replace(data, actions=normalize("actions", st.session_state["actions_df"]),
-                    countermeasures=normalize("countermeasures", st.session_state["cm_df"]))
+    data = _replace(data, actions=normalize("actions", st.session_state["actions_df"]))
 
     st.header("What-if")
     sup_names = data.supplier_names()
@@ -166,22 +155,30 @@ def delta(key, fmt=lambda v: f"{v:+,.0f}", inverse=False):
 
 
 # ---------------- header ----------------
-st.title("FlowLine Materials Planner")
-st.caption(f"{s.company} · as of {s.as_of_date:%A %d %B %Y} · fiscal year end {s.year_end:%d %b %Y} · **{scen.name}**")
+ui.page_header(
+    "FlowLine Materials Planner",
+    "Material planning",
+    s.company,
+    s.as_of_date,
+    scen.name,
+    extras=[f"fiscal year end {s.year_end:%d %b %Y}"],
+    link=(f"ShopFloor Planner schedule {r.schedule.get('plan_version') or ''} applied to {r.schedule.get('applied', 0)} projects"
+          if len(data.production_schedule) else "no ShopFloor Planner schedule loaded (planned build starts)"),
+)
 c = st.columns(6)
-c[0].metric("Projects clear to build", f"{S['projects_clear']} of {S['projects_open']}",
+c[0].metric("Clear to build", f"{S['projects_clear']} of {S['projects_open']}",
             delta("projects_clear"), help="Clear now, or all material arrives before the planned build start.")
-c[1].metric("Projects late to customer", S["projects_late"], delta("projects_late"), delta_color="inverse")
+c[1].metric("Late projects", S["projects_late"], delta("projects_late"), delta_color="inverse")
 c[2].metric("Inventory now", fmt_money(S["inventory_now"], cur), help="Raw materials, semi-finished, WIP and finished goods at standard cost.")
 c[3].metric("Year-end landing", fmt_money(S["year_end"], cur),
             delta(("year_end"), lambda v: fmt_money(v, cur)), delta_color="inverse",
             help=f"Projected inventory on {s.year_end:%d %b}; target {fmt_money(S['year_end_target'], cur)}.")
-c[4].metric("Year-end turns vs target", f"{S['turns_year_end']:.1f} vs {S['turns_target']:.1f}", delta(("turns_year_end"), lambda v: f"{v:+.1f}"),
+c[4].metric("Year-end turns", f"{S['turns_year_end']:.1f} vs {S['turns_target']:.1f}", delta(("turns_year_end"), lambda v: f"{v:+.1f}"),
             help="Fiscal-year COGS (closed months plus projection) divided by year-end inventory.")
 c[5].metric("Critical alerts", S["alerts_critical"], delta("alerts_critical"), delta_color="inverse")
 
-tabs = st.tabs(["Overview", "Clear to build", "Shop floor", "Weekly capacity", "Inventory & working capital", "Contract manufacturers", "Suppliers",
-                "Supply risk", "Cost reduction", "Project financials", "Team & KPIs", "Meetings & actions", "Alerts", "Data and exports",
+tabs = st.tabs(["Overview", "Clear to build", "Inventory & working capital", "Contract manufacturers", "Suppliers",
+                "Supply risk", "Cost reduction", "Project financials", "Team & KPIs", "Meetings & actions", "Alerts", "Data & exports",
                 "Value stream"])
 
 # ---------------- Overview ----------------
@@ -243,6 +240,7 @@ with tabs[1]:
     st.caption("Projects are allocated stock and open POs in build-start order. *Material ready* is when the last part "
                "(or sub-assembly) is available; *can ship* adds the build time.")
     fig = go.Figure()
+    rows = [f"{p.project_id} {p.customer[:22]}" for p in pj.itertuples()]
     for p in pj.itertuples():
         y = f"{p.project_id} {p.customer[:22]}"
         fig.add_trace(go.Scatter(x=[p.planned_build_start, p.planned_build_start + pd.Timedelta(days=p.build_days)], y=[y, y],
@@ -252,14 +250,12 @@ with tabs[1]:
                                  line=dict(color=STATUS_COLOR.get(p.ctb_status, NEUTRAL), width=6), showlegend=False,
                                  hovertemplate=f"{p.project_id}: {p.ctb_status}<br>Build {p.forecast_build_start:%d %b} to "
                                                f"{p.forecast_finish:%d %b}<extra></extra>"))
-        fig.add_trace(go.Scatter(x=[p.required_ship_date], y=[y], mode="markers", showlegend=False,
-                                 marker=dict(symbol="line-ns", size=14, line=dict(width=2, color=INK)),
-                                 hovertemplate=f"Customer date {p.required_ship_date:%d %b}<extra></extra>"))
-    fig.add_vline(x=pd.Timestamp(s.as_of_date), line=dict(color=INK2, dash="dot", width=1))
-    fig.update_yaxes(autorange="reversed", showgrid=False)
+    ui.add_due_lines(fig, rows, list(pj["required_ship_date"]), label="Customer date")
+    ui.add_today(fig, s.as_of_date)
+    fig.update_yaxes(showgrid=False)
     st.plotly_chart(_fig(fig, 40 + 26 * len(pj)), width="stretch")
     st.caption("Grey bar: planned build. Colored bar: forecast build from material availability "
-               "(green clear, amber at risk, red late, grey in build). Black tick: customer date. Dotted line: today.")
+               "(green clear, amber at risk, red late, grey in build). Red vertical line: customer date. Dotted line: today.")
     show = pj.assign(status=[f"{STATUS_ICON.get(x, '')} {x}" for x in pj["ctb_status"]])
     table(show[["project_id", "customer", "product_family", "status", "planned_build_start", "material_ready",
                        "gating_item", "forecast_build_start", "forecast_ship", "required_ship_date", "days_late",
@@ -297,376 +293,39 @@ with tabs[1]:
     st.subheader("Long-lead parts")
     st.caption(f"Parts with a lead time of {s.long_lead_days} days or more, with the date they must be on order.")
     table(r.ctb.long_lead)
-
-# ---------------- Shop floor ----------------
-with tabs[2]:
-    sf = r.shop
-    if sf is None:
-        st.info("Add the optional shop floor tables (work_centers and shop_schedule, plus hourly_output, downtime, "
-                "quality_checks, safety_events, operators, skills, erp_open_items, countermeasures) to see the daily build "
-                "plan, the SQDCC tier board and the skills matrix. The sample company has them.")
+    st.subheader(f"Kits short for builds in the next {s.kit_horizon_days} days")
+    st.caption("Parts a near-term build still waits for. The warehouse kits what is here, the buyer chases the rest; "
+               "ShopFloor Planner receives the count per project in material_status.csv.")
+    if len(r.kits):
+        table(r.kits, {"build_start": st.column_config.DateColumn("Build start"),
+                       "supply_date": st.column_config.DateColumn("Arrives"), "need_date": st.column_config.DateColumn("Needed")})
     else:
-        k = sf.kpis
-        st.markdown(f"**{sf.today:%A %d %B %Y}, day shift at {int(sf.now_hour)}:00** ({sf.elapsed * 100:.0f}% of the shift gone). "
-                    "Materials, then production, then delivery: today's builds use the kits from Clear to build.")
-        a = st.columns(6)
-        a[0].metric("Schedule attainment", f"{k['attainment_pct']:.0f}%", f"target {s.attainment_target_pct:.0f}%", delta_color="off",
-                    **NOARROW, help="Earned standard hours / hours planned to this hour.")
-        a[1].metric("First-pass yield", f"{k['fpy_pct']:.0f}%", f"target {s.fpy_target_pct:.0f}%", delta_color="off", **NOARROW)
-        a[2].metric("Labour productivity", f"{k['productivity_pct']:.0f}%", f"target {s.productivity_target_pct:.0f}%",
-                    delta_color="off", **NOARROW, help="Earned standard hours / hours clocked.")
-        a[3].metric("People short", f"{k['people_short']:.0f}")
-        a[4].metric("Downtime today", f"{k['downtime_min_today']:.0f} min")
-        a[5].metric("ERP items overdue", k["erp_overdue"], fmt_money(k["unposted_value"], cur) + " not posted", delta_color="off",
-                    **NOARROW)
-
-        st.subheader("SQDCC tier board")
-        icon = {"Green": "🟢 Green", "Amber": "🟠 Amber", "Red": "🔴 Red", "No data": "⚪ No data"}
-        tb = sf.tier.copy()
-        tb["today"] = [fmt_money(v, cur) if t_ == "Cash" else (f"{v:.0f}" if t_ == "Safety" else f"{v:.0f}%") if pd.notna(v) else "–"
-                       for t_, v in zip(tb["tier"], tb["value"], strict=True)]
-        tb["goal"] = [fmt_money(v, cur) if t_ == "Cash" else (f"{v:.0f}" if t_ == "Safety" else f"{v:.0f}%")
-                      for t_, v in zip(tb["tier"], tb["target"], strict=True)]
-        tb["status"] = tb["status"].map(icon)
-        st.dataframe(tb[["tier", "metric", "today", "goal", "status", "trend", "detail"]], hide_index=True, width="stretch",
-                     column_config={"tier": st.column_config.TextColumn("Letter", width="small"),
-                                    "metric": st.column_config.TextColumn("Measure", width="medium"),
-                                    "today": "Today", "goal": "Target", "status": "Status",
-                                    "trend": st.column_config.LineChartColumn("Last 10 days", width="small"),
-                                    "detail": st.column_config.TextColumn("Detail", width="large")})
-        st.caption("Tier 1 is the cell huddle at the start of the shift; Tier 2 is the supervisor and support functions "
-                   "(materials, quality, engineering) at mid-morning. Red needs a countermeasure; amber is within 5 points.")
-
-        st.subheader("Today's build plan by work centre")
-        pl = sf.plan
-        if True:
-            table(pl[["work_center", "operation", "planned_hours", "planned_to_now", "earned_hours", "actual_hours",
-                      "attainment_pct", "productivity_pct", "people_needed", "people_assigned", "downtime_min", "downtime_reason"]],
-                  {"work_center": st.column_config.TextColumn("Work centre"), "operation": st.column_config.TextColumn("Job", width="medium"),
-                   "planned_hours": st.column_config.NumberColumn("Shift plan h", format="%.0f"),
-                   "planned_to_now": st.column_config.NumberColumn("Plan to now h", format="%.1f"),
-                   "earned_hours": st.column_config.NumberColumn("Earned h", format="%.1f"),
-                   "actual_hours": st.column_config.NumberColumn("Clocked h", format="%.1f"),
-                   "attainment_pct": st.column_config.ProgressColumn("Attainment", format="%.0f%%", min_value=0, max_value=110),
-                   "productivity_pct": st.column_config.NumberColumn("Productivity", format="%.0f%%"),
-                   "people_needed": st.column_config.NumberColumn("Need", format="%.0f"),
-                   "people_assigned": st.column_config.NumberColumn("Here", format="%.0f"),
-                   "downtime_min": st.column_config.NumberColumn("Down min", format="%.0f"),
-                   "downtime_reason": st.column_config.TextColumn("Reason")})
-        short = pl[pl["people_short"] > 0]
-        if len(short):
-            st.warning("People: " + "; ".join(f"{x.work_center} has {x.people_assigned:.0f} of {x.people_needed:.0f}"
-                                               for x in short.itertuples())
-                       + ". Check the skills matrix below for who can cover.", icon="👷")
-
-        st.subheader("Output and losses")
-        g1, g2 = st.columns(2)
-        with g1:
-            st.markdown(f"**Plan vs earned to {int(sf.now_hour)}:00, by work centre**")
-            fig = go.Figure()
-            fig.add_trace(go.Bar(y=pl["work_center"], x=pl["planned_to_now"], orientation="h", name="Plan to now",
-                                 marker_color="#c9c7bf", hovertemplate="%{y}: plan %{x:.1f} h<extra></extra>"))
-            fig.add_trace(go.Bar(y=pl["work_center"], x=pl["earned_hours"], orientation="h", name="Earned",
-                                 marker_color=[CRIT if x_ == "Red" else WARN if x_ == "Amber" else SERIES[0] for x_ in pl["status"]],
-                                 showlegend=False, hovertemplate="%{y}: earned %{x:.1f} h<extra></extra>"))
-            fig.add_trace(go.Bar(y=[None], x=[None], orientation="h", name="Earned (red = behind plan)", marker_color=SERIES[0]))
-            fig.update_layout(barmode="group", bargap=.3, yaxis=dict(autorange="reversed"))
-            fig.update_xaxes(title="standard hours", showgrid=True, gridcolor=GRID)
-            st.plotly_chart(_fig(fig, 330), width="stretch")
-        with g2:
-            st.markdown("**Output by hour today (cumulative)**")
-            wcs = ["All work centres"] + pl["work_center"].tolist()
-            pick = st.selectbox("Work centre", wcs, key="sf_wc")
-            hh = sf.hourly
-            if pick != "All work centres":
-                wid = pl.loc[pl["work_center"] == pick, "wc_id"].iloc[0]
-                hh = hh[hh["wc_id"] == wid]
-            agg = hh.groupby("hour")[["planned_hours", "earned_hours"]].sum().cumsum().reset_index()
-            fig = go.Figure()
-            fig.add_trace(go.Scatter(x=agg["hour"], y=agg["planned_hours"], name="Plan", mode="lines",
-                                     line=dict(color=INK2, width=2, dash="dash"), hovertemplate="%{x}:00 plan %{y:.1f} h<extra></extra>"))
-            fig.add_trace(go.Scatter(x=agg["hour"], y=agg["earned_hours"], name="Earned", mode="lines+markers",
-                                     line=dict(color=SERIES[0], width=2), marker=dict(size=8),
-                                     hovertemplate="%{x}:00 earned %{y:.1f} h<extra></extra>"))
-            fig.update_xaxes(title="hour starting", dtick=1)
-            fig.update_yaxes(title="cumulative standard hours", showgrid=True, gridcolor=GRID)
-            st.plotly_chart(_fig(fig, 270), width="stretch")
-        h2, h3 = st.columns(2)
-        with h2:
-            dp = sf.downtime
-            st.markdown("**Downtime by reason, last 7 working days**")
-            fig = go.Figure(go.Bar(x=dp["reason"], y=dp["minutes"], marker_color=[CRIT if i == 0 else SERIES[0] for i in range(len(dp))],
-                                   hovertemplate="%{x}: %{y:.0f} min<extra></extra>"))
-            fig.update_yaxes(title="minutes", showgrid=True, gridcolor=GRID)
-            st.plotly_chart(_fig(fig, 300), width="stretch")
-        with h3:
-            fp = sf.fpy
-            st.markdown("**First-pass yield by work centre**")
-            fig = go.Figure()
-            fig.add_trace(go.Bar(x=fp["work_center"], y=fp["fpy_4w_pct"], name="4 weeks", marker_color="#c9c7bf",
-                                 hovertemplate="%{x} 4 weeks: %{y:.1f}%<extra></extra>"))
-            fig.add_trace(go.Bar(x=fp["work_center"], y=fp["fpy_today_pct"], name="Today",
-                                 marker_color=[CRIT if v_ < s.fpy_target_pct else SERIES[2] for v_ in fp["fpy_today_pct"].fillna(100)],
-                                 hovertemplate="%{x} today: %{y:.1f}%<extra></extra>"))
-            fig.add_hline(y=s.fpy_target_pct, line=dict(color=INK2, dash="dash", width=1))
-            fig.update_layout(barmode="group")
-            fig.update_yaxes(range=[60, 102], ticksuffix="%", showgrid=True, gridcolor=GRID)
-            st.plotly_chart(_fig(fig, 300), width="stretch")
-        if len(sf.downtime_today):
-            st.caption("Downtime today: " + "; ".join(f"{x.work_center} {x.minutes:.0f} min, {x.reason.lower()} ({x.note})"
-                                                     for x in sf.downtime_today.itertuples()))
-
-        st.subheader("Misses and countermeasures")
-        ms = sf.misses
-        if len(ms):
-            table(ms[["metric", "miss", "countermeasure", "needs", "detail"]],
-                  {"metric": st.column_config.TextColumn("Letter", width="small"),
-                   "miss": st.column_config.TextColumn("Miss", width="medium"),
-                   "countermeasure": st.column_config.TextColumn("Open countermeasure", width="medium"),
-                   "needs": st.column_config.TextColumn("Next step", width="medium"), "detail": "Cause seen"})
-        st.caption("The log below works like the action log: edit in place, Save, and download the input workbook to keep it.")
-        cm_base = st.session_state["cm_df"].copy()
-        for c in ("date", "due"):
-            cm_base[c] = pd.to_datetime(cm_base[c], errors="coerce")
-        cm_cols = ["cm_id", "date", "tier", "metric", "wc_id", "miss", "cause", "countermeasure", "owner", "due", "status"]
-        cm_ed = st.data_editor(cm_base[cm_cols], hide_index=True, width="stretch", num_rows="dynamic", key="cm_editor",
-                               column_config={"cm_id": "Id", "date": st.column_config.DateColumn("Date"),
-                                              "tier": st.column_config.SelectboxColumn("Tier", options=["Tier 1", "Tier 2"]),
-                                              "metric": st.column_config.SelectboxColumn("Letter", options=TIER_LETTERS),
-                                              "wc_id": st.column_config.SelectboxColumn("Work centre", options=pl["wc_id"].tolist()),
-                                              "miss": st.column_config.TextColumn("Miss", width="medium"),
-                                              "cause": st.column_config.TextColumn("Cause", width="medium"),
-                                              "countermeasure": st.column_config.TextColumn("Countermeasure", width="large"),
-                                              "due": st.column_config.DateColumn("Due"),
-                                              "status": st.column_config.SelectboxColumn("Status", options=["Open", "Done"])})
-        m1, m2, m3 = st.columns(3)
-        if m1.button("Add today's misses to the log", width="stretch", help="One row per miss that has no countermeasure yet."):
-            new = ms[ms["countermeasure"] == ""]
-            log = st.session_state["cm_df"].copy()
-            n0 = len(log)
-            rows_ = [dict(cm_id=f"CM-{100 + n0 + i}", date=pd.Timestamp(s.as_of_date), tier="Tier 1", metric=x.metric, wc_id=x.wc_id,
-                          miss=x.miss, cause=x.detail, countermeasure="", owner="Production supervisor",
-                          due=pd.Timestamp(s.as_of_date) + pd.Timedelta(days=1), status="Open") for i, x in enumerate(new.itertuples())]
-            st.session_state["cm_df"] = pd.concat([log, pd.DataFrame(rows_)], ignore_index=True) if rows_ else log
-            st.rerun()
-        if m2.button("Save edits to the log", width="stretch"):
-            st.session_state["cm_df"] = cm_ed.copy()
-            st.rerun()
-        m3.download_button("Tier 2 board (PDF)", tier_board_pdf(r), f"tier2_board_{s.as_of_date:%Y%m%d}.pdf", "application/pdf",
-                           width="stretch", help="One page for the Tier 2 meeting: SQDCC, today's plan, misses, kits short.")
-
-        st.subheader("Skills matrix and training")
-        k1, k2 = st.columns([1.35, 1])
-        with k1:
-            mx = sf.skills
-            if len(mx):
-                order = [w for w in pl["wc_id"].tolist() if w in mx.columns] + \
-                        [c for c in mx.columns if c not in pl["wc_id"].tolist() and c not in ("operator_id", "name", "shift", "home_wc")]
-                rank = {w: i for i, w in enumerate(order)}
-                mx = mx.assign(_r=mx["home_wc"].map(rank).fillna(99)).sort_values(["shift", "_r", "name"])
-                labels = mx["name"] + " (" + mx["shift"].str[0] + ", " + mx["home_wc"] + ")"
-                z = mx[order].values
-                txt = [[{0: "", 1: "1", 2: "2", 3: "3", 4: "4"}[int(v)] for v in row] for row in z]
-                fig = go.Figure(go.Heatmap(z=z, x=order, y=labels, zmin=0, zmax=4, text=txt, texttemplate="%{text}",
-                                           colorscale=[[0, "#f4f3ef"], [.25, "#dbe8f8"], [.5, "#9fc3ee"], [.75, "#2a78d6"], [1, "#1f3a5f"]],
-                                           colorbar=dict(title="Level", tickvals=[0, 1, 2, 3, 4],
-                                                         ticktext=["0 not trained", "1 in training", "2 with help", "3 independent",
-                                                                   "4 can train"]),
-                                           xgap=2, ygap=2, hovertemplate="%{y} at %{x}: level %{z}<extra></extra>"))
-                fig.update_yaxes(autorange="reversed", tickfont=dict(size=10))
-                fig.update_xaxes(side="top")
-                st.plotly_chart(_fig(fig, max(380, 17 * len(mx) + 90)), width="stretch")
-        with k2:
-            cv = sf.coverage
-            if len(cv):
-                st.markdown("**Coverage: qualified people (level 3-4) per shift**")
-                table(cv[["work_center", "shift", "qualified", "minimum", "gap", "trainers", "in_training"]],
-                      {"work_center": "Work centre", "qualified": "Qualified", "minimum": "Need", "gap": "Gap",
-                       "trainers": "Can train", "in_training": "In training"})
-            if len(sf.training):
-                st.markdown("**Training plan**")
-                table(sf.training, {"from_level": "From", "to_level": "To", "target": st.column_config.DateColumn("Target")})
-
-        st.subheader("ERP to clear today")
-        e1, e2 = st.columns([1.4, 1])
-        with e1:
-            er = sf.erp
-            if len(er):
-                table(er[["ref", "kind", "work_center", "project_id", "age_days", "overdue", "value", "owner", "note"]],
-                      {**money_cols(cur, "value"), "age_days": st.column_config.NumberColumn("Age (days)", format="%d"),
-                       "overdue": st.column_config.CheckboxColumn("Overdue"),
-                       "note": st.column_config.TextColumn("What it blocks", width="large")})
-                st.caption(f"Overdue = older than {s.erp_max_age_days} days. In SAP: CO11N confirmations, COGI backflush errors, "
-                           "MI07 count differences, MB1A scrap, TECO and closing orders.")
-        with e2:
-            st.markdown(f"**Kits short for builds in the next {s.kit_horizon_days} days** (from Clear to build)")
-            kt = sf.kits
-            if len(kt):
-                table(kt[["project_id", "build_start", "item_id", "description", "qty", "po_number", "supply_date"]],
-                      {"build_start": st.column_config.DateColumn("Build start"), "supply_date": st.column_config.DateColumn("Due in"),
-                       "po_number": "PO"})
-            else:
-                st.success("Every build starting soon has its full kit in stock.")
-
-# ---------------- Weekly capacity ----------------
-with tabs[3]:
-    if r.capacity is None:
-        st.info("Add the optional tables resources (machines and labour pools), routings (hours per unit by step) and "
-                "production_orders to plan labour and machines week by week. The sample company has them.")
+        st.success("Every build starting soon has its full kit.")
+    st.subheader("Materials ERP items to clear")
+    st.caption(f"Count variances and shipping items; overdue = older than {s.erp_max_age_days} days (SAP MI07 / MB52). "
+               "Production items (completions, backflush, scrap) are cleared in ShopFloor Planner.")
+    if len(r.erp_items):
+        table(r.erp_items, money_cols(cur, "value"))
     else:
-        st.markdown("**Plan labour and machines week by week.** Orders are loaded in sequence onto each step of their routing; "
-                    "a step uses machine hours and labour hours at the same time, so whichever runs out first sets how many "
-                    "units get done that week. Change people, shifts, overtime or the orders below and the plan re-runs.")
-        dkey = st.session_state.get("actions_key", "")
-        if st.session_state.get("cap_key") != dkey:
-            st.session_state["cap_key"] = dkey
-            st.session_state["cap_res"] = data.resources.copy()
-            st.session_state["cap_orders"] = data.production_orders.assign(include=True)
-            st.session_state["cap_ver"] = 0
-        ver = st.session_state["cap_ver"]
-        o1, o2, o3, o4 = st.columns([1, 1.2, 1.2, 1])
-        horizon = o1.slider("Weeks", 8, 26, int(s.capacity_weeks), key="cap_weeks")
-        rule = o2.radio("Load orders by", ["Due date", "Priority", "Material ready"], horizontal=True, key="cap_rule")
-        not_early = o3.checkbox("Not before the planned start", value=True, key="cap_not_early",
-                                help="Off: an order may start as soon as its material is ready (pulls work forward, adds WIP).")
-        if o4.button("Reset to the data", width="stretch"):
-            st.session_state["cap_key"] = None
-            st.rerun()
-        e1, e2 = st.columns([1.15, 1])
-        with e1:
-            st.markdown("**Resources: machines and labour pools**")
-            res_ed = st.data_editor(
-                st.session_state["cap_res"][["resource_id", "name", "kind", "wc_id", "units", "shifts_per_day", "hours_per_shift",
-                                             "days_per_week", "efficiency_pct", "overtime_hours"]],
-                hide_index=True, width="stretch", key=f"cap_res_ed_{ver}", disabled=["resource_id", "name", "kind", "wc_id"],
-                column_config={"resource_id": "Id", "name": "Resource", "kind": "Kind", "wc_id": "Work centre",
-                               "units": st.column_config.NumberColumn("Machines / people", min_value=0, step=1),
-                               "shifts_per_day": st.column_config.NumberColumn("Shifts", min_value=0, max_value=3, step=1),
-                               "hours_per_shift": st.column_config.NumberColumn("h / shift", min_value=0, max_value=12),
-                               "days_per_week": st.column_config.NumberColumn("Days", min_value=0, max_value=7, step=1),
-                               "efficiency_pct": st.column_config.NumberColumn("Efficiency %", min_value=0, max_value=100),
-                               "overtime_hours": st.column_config.NumberColumn("Overtime h / week", min_value=0)})
-        with e2:
-            st.markdown("**Production orders**")
-            ord_ed = st.data_editor(
-                st.session_state["cap_orders"][["include", "order_id", "project_id", "product_family", "qty", "priority", "due_date",
-                                                "from_step"]],
-                hide_index=True, width="stretch", key=f"cap_ord_ed_{ver}", disabled=["order_id", "project_id", "product_family"],
-                column_config={"include": st.column_config.CheckboxColumn("Plan"), "order_id": "Order", "project_id": "Project",
-                               "product_family": "Family", "qty": st.column_config.NumberColumn("Qty (units)", min_value=0),
-                               "priority": st.column_config.NumberColumn("Priority", min_value=1, step=1),
-                               "due_date": st.column_config.DateColumn("Due"), "from_step": "Starts at step"})
-        ords = ord_ed.copy()
-        ords["due_date"] = pd.to_datetime(ords["due_date"], errors="coerce")
-        cp = plan_capacity(data, r.ctb, s, res_ed, ords, rule, not_early, horizon)
-        kc = cp.kpis
-        a = st.columns(6)
-        a[0].metric("Orders in the plan", kc["orders"] - kc["beyond"], f"{kc['beyond']} after the horizon", delta_color="off", **NOARROW)
-        a[1].metric("On time", kc["on_time"])
-        a[2].metric("Late: capacity", kc["late_capacity"], help="Held back by a machine or labour pool.")
-        a[3].metric("Late: material", kc["late_material"], help="Cannot start early enough because material arrives late (Clear to build).")
-        a[4].metric("Busiest resource", f"{kc['bottleneck_util']:.0f}% load", kc["bottleneck_name"], delta_color="off", **NOARROW)
-        a[5].metric("Average load", f"labour {kc['avg_util_labour']:.0f}%", f"machines {kc['avg_util_machine']:.0f}%", delta_color="off", **NOARROW)
-
-        if cp.advice is not None and len(cp.advice):
-            adv = cp.advice
-            st.warning("**To bring the capacity-late orders back:** " + "; ".join(
-                f"{x.work_center} ({x.detail} per week)" for x in adv.itertuples())
-                + (". That puts every order back on time." if adv.attrs.get("fixed") else
-                   ". That is not enough on its own: re-sequence, split the order or move the date."), icon="⏱️")
-            if st.button("Apply the suggested overtime"):
-                newres = res_ed.copy()
-                ot = adv.attrs.get("overtime", {})
-                newres["overtime_hours"] = newres["resource_id"].map(ot).fillna(newres["overtime_hours"])
-                st.session_state["cap_res"] = newres
-                st.session_state["cap_orders"] = ord_ed.copy()
-                st.session_state["cap_ver"] = ver + 1
-                st.rerun()
-
-        st.subheader("Schedule by order")
-        sp = cp.steps
-        if len(sp):
-            ordr = cp.orders.set_index("order_id")
-            order_list = [o for o in cp.orders["order_id"] if o in set(sp["order_id"])]
-            labels = {o: f"{o} · {ordr.at[o, 'project_id']}" for o in order_list}
-            steps_order = list(dict.fromkeys(data.routings.sort_values(["product_family", "seq"])["step"]))
-            palette = SERIES + ["#8f6bd6", "#d6a26b", "#6bb7d6", "#b5b5b5"]
-            colors = {st_: palette[i % len(palette)] for i, st_ in enumerate(steps_order)}
-            # each week cell is shared by the steps working on the order that week, side by side in routing order
-            cells = sp.groupby(["order_id", "week", "seq", "step"])["units"].sum().reset_index().sort_values(["order_id", "week", "seq"])
-            cells["k"] = cells.groupby(["order_id", "week"]).cumcount()
-            cells["n"] = cells.groupby(["order_id", "week"])["seq"].transform("count")
-            day = 24 * 3600 * 1000
-            cells["base"] = cells["week"] + pd.to_timedelta(cells["k"] * 7 / cells["n"], unit="D")
-            cells["width"] = 7 * day / cells["n"] * 0.94
-            fig = go.Figure()
-            for st_ in steps_order:
-                c_ = cells[cells["step"] == st_]
-                if not len(c_):
-                    continue
-                fig.add_trace(go.Bar(y=c_["order_id"].map(labels), x=c_["width"], base=c_["base"], orientation="h", name=st_,
-                                     marker_color=colors[st_], customdata=np.c_[c_["units"], c_["week"].dt.strftime("%d %b")],
-                                     hovertemplate="%{y}: " + st_ + ", week of %{customdata[1]}: %{customdata[0]:.1f} units<extra></extra>"))
-            fig.update_layout(barmode="overlay", bargap=.35)
-            dues = cp.orders[cp.orders["order_id"].isin(order_list)]
-            fig.add_trace(go.Scatter(x=dues["due"], y=dues["order_id"] + " · " + dues["project_id"], mode="markers", name="Due",
-                                     marker=dict(symbol="line-ns", size=18, line=dict(width=3, color=INK)),
-                                     hovertemplate="%{y}: due %{x|%d %b}<extra></extra>"))
-            late = dues[dues["status"] == "Late"]
-            if len(late):
-                fig.add_trace(go.Scatter(x=late["finish"], y=late["order_id"] + " · " + late["project_id"], mode="markers", name="Late finish",
-                                         marker=dict(symbol="x", size=11, color=CRIT),
-                                         hovertemplate="%{y}: finishes %{x|%d %b}<extra></extra>"))
-            fig.add_vline(x=pd.Timestamp(s.as_of_date), line=dict(color=INK2, dash="dot", width=1))
-            fig.update_yaxes(categoryorder="array", categoryarray=[labels[o] for o in order_list][::-1], title=None)
-            fig.update_xaxes(type="date", dtick=7 * day, tickformat="%d %b", showgrid=True, gridcolor=GRID)
-            st.plotly_chart(_fig(fig, max(320, 30 * len(order_list) + 110)), width="stretch")
-            st.caption("Each week is shared by the steps working on the order that week, in routing order. Black tick: customer "
-                       "date. ✕: finish after the customer date.")
-
-        st.subheader("Load by resource and week")
-        h1, h2 = st.columns([1.2, 1])
-        with h1:
-            u = cp.utilization.copy()
-            rn = cp.resources.set_index("resource_id")
-            u.index = [f"{rn.at[i, 'name']} ({rn.at[i, 'kind'][0]})" for i in u.index]
-            fig = go.Figure(go.Heatmap(z=u.values, x=[w.strftime("%d %b") for w in u.columns], y=u.index, zmin=0, zmax=100,
-                                       text=u.round(0).astype(int).astype(str).values, texttemplate="%{text}",
-                                       colorscale=[[0, "#f4f3ef"], [.6, "#9fc3ee"], [.85, "#2a78d6"], [1, "#1f3a5f"]],
-                                       colorbar=dict(title="Load %"), xgap=2, ygap=2,
-                                       hovertemplate="%{y}, week of %{x}: %{z:.0f}%<extra></extra>"))
-            fig.update_yaxes(autorange="reversed", tickfont=dict(size=10))
-            st.plotly_chart(_fig(fig, 30 * len(u) + 110), width="stretch")
-            st.caption("M = machine, L = labour. 100% = every available hour planned. The Christmas weeks run at 60% capacity.")
-        with h2:
-            pick = st.selectbox("Resource", list(rn.index), format_func=lambda i: f"{rn.at[i, 'name']} ({rn.at[i, 'kind']})",
-                                index=list(rn.index).index(kc["bottleneck"]) if kc["bottleneck"] in rn.index else 0, key="cap_pick")
-            col = "machine" if rn.at[pick, "kind"] == "Machine" else "labour"
-            ld = sp[sp[f"{col}_id"] == pick].groupby(["week", "order_id"])[f"{col}_hours"].sum().reset_index()
-            fig = go.Figure()
-            for i, (oid, gg) in enumerate(ld.groupby("order_id")):
-                fig.add_trace(go.Bar(x=gg["week"], y=gg[f"{col}_hours"], name=oid, marker_color=palette[i % len(palette)],
-                                     hovertemplate=oid + ", %{x|%d %b}: %{y:.0f} h<extra></extra>"))
-            fig.add_trace(go.Scatter(x=list(cp.capacity.columns), y=cp.capacity.loc[pick].values, name="Capacity", mode="lines",
-                                     line=dict(color=INK, width=2, shape="hv"), hovertemplate="%{x|%d %b}: %{y:.0f} h<extra></extra>"))
-            fig.update_layout(barmode="stack", bargap=.25)
-            fig.update_yaxes(title="hours", showgrid=True, gridcolor=GRID)
-            fig.update_xaxes(tickformat="%d %b")
-            st.plotly_chart(_fig(fig, 340), width="stretch")
-
-        st.subheader("Orders")
-        table(cp.orders[["order_id", "project_id", "product_family", "qty", "priority", "material_ready", "earliest_start", "start_week",
-                         "finish", "due", "days_late", "status", "held_by_name"]],
-              {"material_ready": st.column_config.DateColumn("Material ready"), "earliest_start": st.column_config.DateColumn("Earliest start"),
-               "start_week": st.column_config.DateColumn("Starts (week)"), "finish": st.column_config.DateColumn("Finishes"),
-               "due": st.column_config.DateColumn("Due"), "days_late": st.column_config.NumberColumn("Days late", format="%d"),
-               "held_by_name": "Held back by"})
-        st.caption("Earliest start = material ready from Clear to build (and the planned start if ticked). Finish = Friday of the week "
-                   "the last step finishes. 'After horizon' = due after the last planned week. Held back by = the last resource that ran out of hours "
-                   "for that order (or material).")
+        st.success("No materials ERP items open.")
+    st.subheader("Production schedule from ShopFloor Planner")
+    sch = r.schedule
+    if len(data.production_schedule):
+        st.info(f"Schedule {sch.get('plan_version') or '(no version)'} as of "
+                f"{sch['schedule_as_of']:%d %b %Y} applied to {sch.get('applied', 0)} projects"
+                + (f"; {sch['beyond_horizon']} beyond its horizon" if sch.get("beyond_horizon") else "")
+                + (f"; {sch['after_horizon']} with material after its horizon keep FlowLine dates" if sch.get("after_horizon") else "")
+                + (f"; {len(sch['unknown'])} unknown job numbers" if sch.get("unknown") else "")
+                + ". Build starts and build days above follow the finite-capacity schedule."
+                if sch.get("schedule_as_of") else "Schedule loaded but it has no as_of_date.")
+        table(data.production_schedule, {"scheduled_start": st.column_config.DateColumn("Scheduled start"),
+                                          "scheduled_finish": st.column_config.DateColumn("Scheduled finish")})
+    else:
+        st.caption("No schedule loaded: build starts are the planned_build_start in projects. To plan against real capacity, "
+                   "export production_schedule.csv from ShopFloor Planner and upload it with your data.")
 
 # ---------------- Inventory ----------------
-with tabs[4]:
+with tabs[2]:
     k = r.inventory.kpis
     a = st.columns(5)
     a[0].metric("Inventory now", fmt_money(k["inventory_now"], cur))
@@ -728,7 +387,7 @@ with tabs[4]:
     table(r.ctb.excess, money_cols(cur, "excess_value", "unneeded_on_order_value"))
 
 # ---------------- Contract manufacturers ----------------
-with tabs[5]:
+with tabs[3]:
     perf = r.cm.performance
     st.subheader("Contract manufacturer summary")
     table(perf, {"otd_pct": st.column_config.NumberColumn("OTD %", format="%.0f%%"),
@@ -773,7 +432,7 @@ with tabs[5]:
             st.plotly_chart(_fig(fig, 260, title=dict(text="On-time delivery by month", font=dict(size=14))), width="stretch")
 
 # ---------------- Suppliers ----------------
-with tabs[6]:
+with tabs[4]:
     sc = r.suppliers.scorecard
     k = r.suppliers.kpis
     a = st.columns(4)
@@ -815,7 +474,7 @@ with tabs[6]:
 
 
 # ---------------- Supply risk ----------------
-with tabs[7]:
+with tabs[5]:
     rk = r.risk
     a = st.columns(4)
     a[0].metric("High risks", rk.kpis["risks_high"], f"of {rk.kpis['risks_total']}", delta_color="off", **NOARROW)
@@ -889,7 +548,7 @@ with tabs[7]:
         st.info("Add a shipments table to see logistics-provider performance.")
 
 # ---------------- Cost reduction ----------------
-with tabs[8]:
+with tabs[6]:
     co = r.cost
     k = co.kpis
     a = st.columns(4)
@@ -943,7 +602,7 @@ with tabs[8]:
     table(co.opportunities, {**money_cols(cur, "annual_value"), "finding": st.column_config.TextColumn(width="large")})
 
 # ---------------- Project financials ----------------
-with tabs[9]:
+with tabs[7]:
     fi = r.financials
     if fi is None:
         st.info("Add the optional tables wbs_budget, cost_actuals and billing_milestones (and change_orders, submittals) "
@@ -1075,7 +734,7 @@ with tabs[9]:
                        "delays the supplier's production release.")
 
 # ---------------- Team & KPIs ----------------
-with tabs[10]:
+with tabs[8]:
     tm = r.team
     st.subheader("Department KPIs")
     dep = tm.department
@@ -1127,7 +786,7 @@ with tabs[10]:
               config={"message": st.column_config.TextColumn(width="large")})
 
 # ---------------- Meetings & actions ----------------
-with tabs[11]:
+with tabs[9]:
     ag = r.meetings.agenda
     st.subheader("This week's meeting agenda")
     st.caption("Built from the model for each stakeholder group. Use one section per meeting, or run them in order in a "
@@ -1191,7 +850,7 @@ with tabs[11]:
     b3.download_button("Download input workbook with the log", workbook_bytes(data), "flowline_input.xlsx", width="stretch")
 
 # ---------------- Alerts ----------------
-with tabs[12]:
+with tabs[10]:
     al = r.alerts
     f = st.columns(3)
     sev = f[0].multiselect("Severity", ["Critical", "Warning", "Info"], default=["Critical", "Warning"])
@@ -1221,8 +880,8 @@ with tabs[12]:
             st.rerun()
     a2.download_button("Download alerts (CSV)", al.to_csv(index=False).encode(), "alerts.csv", "text/csv", width="stretch")
 
-# ---------------- Data and exports ----------------
-with tabs[13]:
+# ---------------- Data & exports ----------------
+with tabs[11]:
     st.subheader("Exports")
     stamp = f"{s.as_of_date:%Y%m%d}"
     e = st.columns(5)
@@ -1237,6 +896,12 @@ with tabs[13]:
     if r.financials is not None:
         e[4].download_button("Project review pack", project_review_pdf(r), f"project_review_{stamp}.pdf", "application/pdf",
                              width="stretch", help="Portfolio page plus a page per project: cost to complete, margin, billing, changes.")
+    st.subheader("Hand-off to ShopFloor Planner")
+    st.download_button("material_status.csv", material_status_csv(r), "material_status.csv", "text/csv",
+                       help="One row per project to build or in build: material-ready date, clear-to-build status, gating "
+                            "part and kit lines short. Load it in ShopFloor Planner as its release gate.")
+    st.caption("ShopFloor Planner sends back production_schedule.csv: upload it here with your data and the build starts "
+               "follow its finite-capacity schedule.")
     st.subheader("Data check")
     if issues:
         for i in issues:
@@ -1249,7 +914,7 @@ with tabs[13]:
     table(tbls[t])
 
 # ---------------- Value stream ----------------
-with tabs[14]:
+with tabs[12]:
     v = r.vsm
     if v is None:
         st.info("Add the optional table process_steps (one product family's route: process steps and the stock points "

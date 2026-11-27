@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.12.0 (November 2026)
+
+### Changed
+- FlowLine is now materials-only. The **Shop floor** and **Weekly capacity** tabs, `shopfloor.py`, `capacity.py`,
+  the Tier 2 board PDF and their input tables (work centres, shop schedule, hourly output, downtime, quality checks,
+  safety events, operators, skills, countermeasures, resources, routings, production orders, capacity calendar) are
+  removed: ShopFloor Planner does that work. Old workbooks still load; the removed sheets are ignored.
+- **Kits short** moved into clear to build (`ctb.kits_short`) and shows on the Clear to build tab, the weekly
+  agenda, the Excel report and the PDF review pack.
+- ERP items to clear keep only materials kinds (count variances, shipping); production kinds are cleared in
+  ShopFloor Planner.
+- Shared look with ShopFloor Planner (`app/ui_common.py`): same colours, header, metric cards and chart style;
+  the customer date on the clear-to-build timeline is a vertical line.
+
+### Added
+- `flowline.exchange`: `material_status.csv` export and `production_schedule` import (scheduled start and finish
+  per project), with alerts for a stale schedule, unknown job numbers and jobs beyond ShopFloor Planner's horizon.
+- Tests for the hand-off and a headless app smoke test.
+
 ## 0.11.0 (November 2026)
 
 - **Weekly capacity** tab: an interactive finite-capacity plan of machines and labour pools, week by week. Edit

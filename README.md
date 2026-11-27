@@ -46,12 +46,24 @@ customer and supplier names are invented.
 | Cost reduction | Savings projects by stage, weighted pipeline, realized vs target and vs expected-by-now; opportunities found from PPV, cheaper quotes, premium freight and carrying cost |
 | Team and KPIs | Department KPIs vs target with 12-month trends; scorecards per buyer (their parts and suppliers), planner (their product family) and inventory analyst; alerts routed to the right person |
 | Project financials | Contract, budget, actual, committed and estimate to complete per project and cost element; EAC and margin fade; cost-to-cost revenue, unbilled and billings in excess; billing milestones that move with the material plan (build start, shipment, drawing approval); invoices not raised; receivables aging and DSO; fiscal-year billing at risk; change orders and submittals; project review PDF |
-| Shop floor | SQDCC tier board for Tier 1 and 2 meetings; today's build plan by work centre (planned vs earned vs clocked hours, people needed vs here); output by hour; downtime Pareto; first-pass yield; misses with countermeasures and a countermeasure log; skills matrix with coverage and a training plan; ERP items to clear; kits short from clear to build; one-page Tier 2 board PDF |
-| Weekly capacity | Interactive finite-capacity plan of machines and labour pools, week by week: edit people, shifts, efficiency, overtime and orders and it re-runs; schedule by order; load heatmap; load vs capacity per resource; orders late on capacity vs material; overtime advice you can apply in one click |
+| Hand-off to ShopFloor Planner | Kits short for builds starting soon; materials ERP items (count variances, shipping); `material_status.csv` export per project (material-ready date, clear-to-build status, gating part, kit lines short) for ShopFloor Planner's release gate; `production_schedule.csv` import so build starts and build days follow ShopFloor Planner's finite-capacity schedule |
 | Value stream | Value stream map for one product family: process boxes with C/T, C/O, uptime, operators and load vs takt; stock triangles in days and dollars from the app's inventory; information flow; timeline with waiting vs process days, lead time and value-added %; biggest wait flagged; future state with stock-day and changeover targets, lead-time change and working capital freed; shown as an animated isometric plant (each step an illustrated building on its own tile, stock as piles of crates, lineups flowing through) that also downloads as one offline HTML file |
 | Meetings and actions | Weekly agenda per stakeholder (production, engineering, contracts, finance, suppliers and CMs, team); meeting pack PDF and text; editable action log with overdue flags; alerts added to the log in one click |
 | Alerts | One list across all areas: severity, due date, message, suggested action, owner, person, value |
 | Exports | Formatted Excel report; 7-page PDF review pack; meeting pack PDF; project review PDF; Power Query workbook (every output as a named Excel Table); input workbook; alerts and action-log CSV |
+
+## Two apps, one plan
+
+FlowLine plans **material**. Shop-floor scheduling, dispatch lists and the SQDCC board live in the companion app
+**ShopFloor Planner**. The two exchange one CSV each way, keyed by the same job number (FlowLine `project_id` =
+ShopFloor Planner `order_id`):
+
+1. FlowLine, **Data & exports → material_status.csv**: material-ready date, clear-to-build status, gating part and
+   kit lines short per project. ShopFloor Planner uses it as its release gate.
+2. ShopFloor Planner, **Data & exports → production_schedule.csv**: scheduled start and finish per order. Upload it
+   here with your data and each project's build start and build days follow the finite-capacity schedule.
+
+Without the schedule file FlowLine works on its own, from `planned_build_start` in projects.
 
 ## Quick start
 
@@ -112,8 +124,6 @@ open("review.pdf", "wb").write(pdf_report(r))
 | ![Supply risk](docs/images/supply_risk.png) | ![Cost reduction](docs/images/cost_reduction.png) |
 | **Team & KPIs** | **Meetings & actions** |
 | ![Team and KPIs](docs/images/team_kpis.png) | ![Meetings and actions](docs/images/meetings.png) |
-| **Shop floor** | **Weekly capacity** |
-| ![Shop floor](docs/images/shop_floor.png) | ![Weekly capacity](docs/images/weekly_capacity.png) |
 | **Project financials** | **Value stream** |
 | ![Project financials](docs/images/project_financials.png) | ![Value stream](docs/images/value_stream_isometric.png) |
 
