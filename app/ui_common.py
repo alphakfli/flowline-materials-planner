@@ -37,7 +37,7 @@ SEVERITY_ICON = {"Critical": "🔴", "Warning": "🟠", "Info": "🔵"}
 RAG_COLOR = {"Green": GREEN, "Amber": AMBER, "Red": RED}
 
 CSS = """<style>
-.block-container{padding-top:1.2rem;padding-bottom:2rem;max-width:1500px}
+.block-container{padding-top:1.2rem;padding-bottom:2rem;padding-left:2rem;padding-right:2rem;max-width:100%}
 h1{font-size:1.75rem !important;margin-bottom:0 !important}
 h2,h3{color:#16212B}
 div[data-testid="stMetricValue"]{font-size:1.5rem}
