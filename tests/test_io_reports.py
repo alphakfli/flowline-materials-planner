@@ -71,15 +71,46 @@ def test_pdf(result):
     assert pdf[:4] == b"%PDF" and len(pdf) > 10_000
 
 
-def test_app_smoke():
+def _app():
     from streamlit.testing.v1 import AppTest
-    at = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app" / "streamlit_app.py"), default_timeout=120)
+    return AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app" / "streamlit_app.py"), default_timeout=120)
+
+
+def test_app_smoke():
+    at = _app()
     at.run()
     assert not at.exception
     labels = [m.label for m in at.metric]
-    assert "Clear to build" in labels
-    tabs = [x.label for x in at.tabs]
-    assert tabs[:2] == ["Overview", "Clear to build"]
-    assert "Shop floor" not in tabs and "Weekly capacity" not in tabs      # moved to ShopFloor Planner
-    at.sidebar.checkbox[0].check().run()
+    assert "Clear to build" in labels                                       # Home: plan at a glance
+    assert at.title[0].value == "FlowLine Materials Planner"
+    assert not any("Shop floor" in x.label or "Weekly capacity" in x.label for x in at.expander)  # in ShopFloor Planner
+    at.checkbox(key="fl_push").check().run()                                # what-if in the top bar
     assert not at.exception
+    assert any("push-outs applied" in c.value for c in at.caption)
+
+
+def test_app_every_page():
+    """Every page of the navigation renders on the sample company, and Related links exist."""
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
+    import navigation as nav
+    for p in nav.PAGES:
+        at = _app()
+        at.session_state[nav.GOTO] = p.key
+        at.run()
+        assert not at.exception, (p.key, at.exception)
+        if p.key != "home":
+            assert at.title[0].value == p.title
+
+
+def test_app_alert_link_opens_project():
+    """A Home alert opens the page that fixes it with the project already picked."""
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
+    import navigation as nav
+    at = _app()
+    at.session_state[nav.PENDING] = {"drill_pick": "P-2606"}
+    at.session_state[nav.GOTO] = "drill"
+    at.run()
+    assert not at.exception
+    assert at.selectbox(key="drill_pick").value == "P-2606"

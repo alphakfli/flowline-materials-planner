@@ -81,7 +81,7 @@ pip install -e ".[dev]"
 streamlit run app/streamlit_app.py
 ```
 
-The dashboard opens with the sample company. Switch to **Upload Excel or CSV** in the sidebar to use your own data.
+The dashboard opens with the sample company. Switch **Data** in the top bar to **Upload Excel or CSV** to use your own data.
 
 ### Put it online: Streamlit Community Cloud
 

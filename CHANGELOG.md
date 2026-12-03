@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- App reorganized by objective, following the ShopFloor Planner UI and UX design guide. The 13 tabs are now 21 pages
+  in six groups, each answering one question (1 Clear to build, 2 Suppliers & CMs, 3 Inventory & cash, 4 Project
+  money, 5 Improve, 6 Team & routines) plus Settings & Data. The sidebar holds only navigation (`app/navigation.py`).
+- The data source and the what-if moved to a navy top bar and apply to every page.
+- Home replaces Overview: six status-tinted headline numbers, one card per group (KPI, small trend chart,
+  green / amber / red status, up to three alerts) and a Top alerts slot. Every alert opens the page that fixes it,
+  with the project or contract manufacturer already picked (`app/home_page.py`).
+- Every page ends with Related links; theme colours aligned with ShopFloor Planner (`.streamlit/config.toml`).
+
+### Added
+- App tests that render every page and follow a Home alert link.
+
 ## 0.12.0 (November 2026)
 
 ### Changed
